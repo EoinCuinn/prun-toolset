@@ -222,6 +222,23 @@ type (0.5 AU vs 0.15 AU) and the z=0 charged distance.
 
 ---
 
+## Material Board (`public/prun_material_board.html`)
+
+Built 2026-11-20/22. Unlisted corp tool: every material you hold, make, use, owe or have committed — stock by location, production/use by planet, open contracts, commitments by due day, contract exports. Data: FIO (storage, contracts, sites, warehouses) + PUNoted `/v1/production/user/burn`; both keys stay in the browser; five-minute cache.
+
+- 🔴 **Verify the CONTD export in game.** The Sheets/Excel block uses the commitment's `location` text (e.g. "Helion Prime"). Confirm the draft import resolves it; if not, map locations to the game's station/planet identifiers.
+- 🟡 **Supply counterparty names.** Every commitment renders as "COSM player" while `MASK_COUNTERPARTY` is true. Flip the flag once the names are in the config.
+- 🟡 **PH commitment.** Named as "PH — other player raises" but never added to the default config. Needs rate, per (day/week), due day, location, dir (sell/buy) and price.
+- 🟢 **Per-player setup for other users.** Defaults are personal. Before handing it to anyone: blank player name, empty commitments, export/import surfaced on first run, config keyed per player.
+- 🟢 **Open CX orders as supply/demand.** The Ops Board reference counted open buy/sell orders; this board counts stock, contracts and commitments only.
+- ✅ **Reserve removed** 2026-11-22 — free = stock + incoming + production over the horizon − outgoing − commitments.
+- ✅ **Contract exports** — CONTD Sheets/Excel block (default) and an ACT `CONT Trade` package with a Paste-group price line. Price: commitment override, else CX bid (sell) / ask (buy) at `defaultExchange`, rounded to three significant figures.
+- ✅ **Commitment editor** — person, location, cont (who raises), dir, material, rate, price, per, due day, start date, note; JSON export/import.
+
+**Settled:** DCM is 14/day = 98/week due Saturday; PG is 4,000/day = 28,000/week due Monday, on top of its continuous burn. **Notes:** Refined PrUn credited in the README for the XIT ACT format. Page is unlisted — never link it from the hub. PUNoted `/public/flights` and `/internal/ships` are gone or locked; do not re-add them.
+
+---
+
 ## Launcher / home page
 
 - 🟡 **Info / "About" modal** (ⓘ button on home). Higher leverage than a changelog — orients first-time visitors. Consolidate: what this is, unofficial / not Simulogics, the two-key REST-vs-Swagger explainer, credits, GitHub link. Currently scattered in the footer.
