@@ -226,7 +226,7 @@ type (0.5 AU vs 0.15 AU) and the z=0 charged distance.
 
 Built 2026-11-20/22. Unlisted corp tool: every material you hold, make, use, owe or have committed — stock by location, production/use by planet, open contracts, commitments by due day, contract exports. Data: FIO (storage, contracts, sites, warehouses) + PUNoted `/v1/production/user/burn`; both keys stay in the browser; five-minute cache.
 
-- 🔴 **Verify the CONTD export in game.** The Sheets/Excel block uses the commitment's `location` text (e.g. "Helion Prime"). Confirm the draft import resolves it; if not, map locations to the game's station/planet identifiers.
+- ✅ **CONTD export verified in game** (2026-11-22). The Sheets/Excel block imports cleanly and resolves both "Helion Prime" and "Hortus Station". Default deadline is 5 days, settable in Settings.
 - 🟡 **Supply counterparty names.** Every commitment renders as "COSM player" while `MASK_COUNTERPARTY` is true. Flip the flag once the names are in the config.
 - 🟡 **PH commitment.** Named as "PH — other player raises" but never added to the default config. Needs rate, per (day/week), due day, location, dir (sell/buy) and price.
 - 🟢 **Per-player setup for other users.** Defaults are personal. Before handing it to anyone: blank player name, empty commitments, export/import surfaced on first run, config keyed per player.
