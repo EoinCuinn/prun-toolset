@@ -186,6 +186,7 @@
     <summary>Settings — commitments, horizon</summary>
     <div class="settings-grid">
       <div><label>Horizon (days)</label><input id="horizonInput" type="number" min="1" max="60" value="7" style="width:100%"></div>
+      <div><label>Contract deadline (days)</label><input id="deadlineInput" type="number" min="1" max="99" value="5" style="width:100%"></div>
     </div>
 
     <div class="panel-title" style="margin-top:16px;">Commitments</div>
@@ -229,7 +230,7 @@ const FIO_BASE = 'https://rest.fnar.net';
 const PN_BASE  = 'https://api.punoted.net/v1';
 const CACHE_TTL = 5 * 60 * 1000;
 const LS = { fio: 'prun_apikey', pn: 'prun_punoted_allkey', user: 'prun_cis_user', cfg: 'prun_cis_cfg' };
-const BUILD = '2026-11-22a';
+const BUILD = '2026-11-22b';
 // Temporary: hide counterparty names until they are supplied.
 const MASK_COUNTERPARTY = true;   // shown in the header so a stale cached page is obvious
 
@@ -237,15 +238,16 @@ const DEFAULT_CFG = {
   horizonDays: 7,
   defaultExchange: 'IC1',
   currency: 'ICA',
+  deadlineDays: 5,
   commitments: [
-    { counterparty: 'COSM player', material: 'RAT', units: 3500, per: 'week', due: 'Mon', dir: 'sell', price: 0, location: '', cont: 'them' },
-    { counterparty: 'COSM player', material: 'DW',  units: 3500, per: 'week', due: 'Mon', dir: 'sell', price: 0, location: '', cont: 'them' },
-    { counterparty: 'COSM player', material: 'PSL', units: 450,  per: 'week', due: 'Sat', dir: 'sell', price: 0, location: '', cont: 'me' },
-    { counterparty: 'COSM player', material: 'PSM', units: 450,  per: 'week', due: 'Sat', dir: 'sell', price: 0, location: '', cont: 'me' },
-    { counterparty: 'COSM player', material: 'DCM', units: 14,   per: 'day',  due: 'Sat', dir: 'sell', price: 0, location: '', cont: 'me', activeFrom: '2026-11-22' },
-    { counterparty: 'COSM player', material: 'PG',  units: 4000, per: 'day',  due: 'Mon', dir: 'sell', price: 0, location: '', cont: 'them' },
+    { counterparty: 'COSM player', material: 'RAT', units: 3500, per: 'week', due: 'Mon', dir: 'sell', price: 0, location: 'Hortus Station', cont: 'them' },
+    { counterparty: 'COSM player', material: 'DW',  units: 3500, per: 'week', due: 'Mon', dir: 'sell', price: 0, location: 'Hortus Station', cont: 'them' },
+    { counterparty: 'COSM player', material: 'PSL', units: 450,  per: 'week', due: 'Sat', dir: 'sell', price: 0, location: 'Hortus Station', cont: 'me' },
+    { counterparty: 'COSM player', material: 'PSM', units: 450,  per: 'week', due: 'Sat', dir: 'sell', price: 0, location: 'Hortus Station', cont: 'me' },
+    { counterparty: 'COSM player', material: 'DCM', units: 14,   per: 'day',  due: 'Sat', dir: 'sell', price: 0, location: 'Hortus Station', cont: 'me', activeFrom: '2026-11-22' },
+    { counterparty: 'COSM player', material: 'PG',  units: 4000, per: 'day',  due: 'Mon', dir: 'sell', price: 0, location: 'Hortus Station', cont: 'them' },
     { counterparty: 'COSM player', material: 'BTS', units: 750,  per: 'week', due: 'Sat', dir: 'sell', price: 0, location: 'Helion Prime', cont: 'them' },
-    { counterparty: 'COSM player', material: 'GL',  units: 300,  per: 'week', due: 'Sat', dir: 'sell', price: 0, location: '', cont: 'me' },
+    { counterparty: 'COSM player', material: 'GL',  units: 300,  per: 'week', due: 'Sat', dir: 'sell', price: 0, location: 'Hortus Station', cont: 'me' },
   ],
 };
 
@@ -316,7 +318,8 @@ function loadConfig() {
 }
 function renderConfig() {
   $('horizonInput').value = CFG.horizonDays;
-  $('cfgText').value = JSON.stringify({ commitments: CFG.commitments, currency: CFG.currency, defaultExchange: CFG.defaultExchange }, null, 2);
+  $('deadlineInput').value = CFG.deadlineDays || 5;
+  $('cfgText').value = JSON.stringify({ commitments: CFG.commitments, currency: CFG.currency, defaultExchange: CFG.defaultExchange, deadlineDays: CFG.deadlineDays }, null, 2);
   renderEditor();
 }
 function markSaved() {
@@ -434,6 +437,7 @@ function addCommit() {
 
 function persistSettings() {
   CFG.horizonDays = +$('horizonInput').value || 7;
+  CFG.deadlineDays = +$('deadlineInput').value || 5;
   localStorage.setItem(LS.cfg, JSON.stringify(CFG));
   markSaved();
   if (DATA) buildModel();
@@ -443,6 +447,7 @@ function saveConfig() {
   try {
     const parsed = JSON.parse($('cfgText').value);
     CFG.horizonDays = +$('horizonInput').value || 7;
+    CFG.deadlineDays = +$('deadlineInput').value || 5;
     CFG.commitments = Array.isArray(parsed.commitments) ? parsed.commitments : [];
     CFG.currency = parsed.currency || CFG.currency || 'ICA';
     CFG.defaultExchange = parsed.defaultExchange || CFG.defaultExchange || 'IC1';
@@ -734,12 +739,13 @@ async function exportCommit(idx) {
 
   const units = c.per === 'week' ? (+c.units || 0) : (+c.units || 0) * 7;
   const currency = CFG.currency || 'ICA';
+  const deadline = CFG.deadlineDays || 5;
   const pkg = {
     actions: [{
       type: 'CONT Trade', group: 'G1',
       contLocation: c.location || 'Configure on Execution',
       contTradeType: c.dir === 'buy' ? 'BUYING' : 'SELLING',
-      daysToFulfill: 3, currency,
+      daysToFulfill: deadline, currency,
     }],
     global: { name: `Material Board ${c.material} ${units}` },
     groups: [{ type: 'Paste', name: 'G1' }],
@@ -753,7 +759,7 @@ async function exportCommit(idx) {
     `currency	${currency}`,
   ];
   if (c.location) contdRows.push(`location	${c.location}`);
-  contdRows.push('deadline	3');
+  contdRows.push('deadline	' + deadline);
   contdRows.push(`${units}	${c.material}	${price}`);
   EXPORT.contd = contdRows.join(String.fromCharCode(10));
 
