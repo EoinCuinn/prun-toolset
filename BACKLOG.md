@@ -231,6 +231,7 @@ Built 2026-11-20/22. Unlisted corp tool: every material you hold, make, use, owe
 - 🟡 **PH commitment.** Named as "PH — other player raises" but never added to the default config. Needs rate, per (day/week), due day, location, dir (sell/buy) and price.
 - 🟢 **Per-player setup for other users.** Defaults are personal. Before handing it to anyone: blank player name, empty commitments, export/import surfaced on first run, config keyed per player.
 - 🟢 **Open CX orders as supply/demand.** The Ops Board reference counted open buy/sell orders; this board counts stock, contracts and commitments only.
+- ✅ **Site storage fill** — the production/use table shows each planet's store load and "full in Xd" / "empty in Yd", from FIO store volume load/capacity and the net volume per day (material volumes × production/consumption).
 - ✅ **Reserve removed** 2026-11-22 — free = stock + incoming + production over the horizon − outgoing − commitments.
 - ✅ **Contract exports** — CONTD Sheets/Excel block (default) and an ACT `CONT Trade` package with a Paste-group price line. Price: commitment override, else CX bid (sell) / ask (buy) at `defaultExchange`, rounded to three significant figures.
 - ✅ **Commitment editor** — person, location, cont (who raises), dir, material, rate, price, per, due day, start date, note; JSON export/import.

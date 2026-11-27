@@ -230,7 +230,7 @@ const FIO_BASE = 'https://rest.fnar.net';
 const PN_BASE  = 'https://api.punoted.net/v1';
 const CACHE_TTL = 5 * 60 * 1000;
 const LS = { fio: 'prun_apikey', pn: 'prun_punoted_allkey', user: 'prun_cis_user', cfg: 'prun_cis_cfg' };
-const BUILD = '2026-11-28a';
+const BUILD = '2026-11-28b';
 // Temporary: hide counterparty names until they are supplied.
 const MASK_COUNTERPARTY = true;   // shown in the header so a stale cached page is obvious
 
@@ -909,6 +909,32 @@ function render() {
 }
 function toggleRow(t) { OPEN = OPEN === t ? null : t; render(); }
 
+// ── site storage ────────────────────────────────────────────────────────────
+// Base-store volume load/capacity per planet, from FIO storage + sites.
+function sitesByName() {
+  const siteName = new Map();
+  for (const x of (DATA.sites || [])) siteName.set(x.SiteId, x.PlanetName);
+  const map = new Map();
+  for (const st of DATA.storage) {
+    if (st.Type !== 'STORE') continue;
+    const planet = siteName.get(st.AddressableId);
+    if (!planet) continue;
+    const e = map.get(planet) || { load: 0, cap: 0 };
+    e.load += +st.VolumeLoad || 0;
+    e.cap  += +st.VolumeCapacity || 0;
+    map.set(planet, e);
+  }
+  return map;
+}
+function planetNetVolume(planet) {
+  let v = 0;
+  for (const r of (DATA.burn[planet] || [])) {
+    const mat = MATERIALS.find(x => x.Ticker === r.MaterialTicker);
+    v += ((+r.Production || 0) - (+r.Consumption || 0)) * (mat ? +mat.Volume || 0 : 0);
+  }
+  return v;
+}
+
 // ── detail ──────────────────────────────────────────────────────────────────
 function detailHTML(m) {
   const t = m.ticker;
@@ -918,10 +944,28 @@ function detailHTML(m) {
        </tbody><tfoot><tr><td colspan="2">TOTAL</td><td class="r">${fmt(m.stock)}</td></tr></tfoot></table>`
     : '<div class="empty-state">No stock.</div>';
 
+  const siteVol = sitesByName();
+  const fillCell = planet => {
+    const st = siteVol.get(planet);
+    if (!st || !st.cap) return '<td class="r dim">—</td>';
+    const pct = Math.round((st.load / st.cap) * 100);
+    const netV = planetNetVolume(planet);
+    let txt = pct + '%';
+    let cls = 'muted';
+    if (netV > 0.01) {
+      const days = (st.cap - st.load) / netV;
+      txt += ` · full ${fmt1(days)}d`;
+      if (days < 7) cls = 'warn';
+    } else if (netV < -0.01) {
+      txt += ` · empty ${fmt1(st.load / -netV)}d`;
+    }
+    return `<td class="r mono ${cls}">${txt}</td>`;
+  };
+
   const burnTbl = m.bRows.length
-    ? `<table><thead><tr><th>Planet</th><th class="r">Prod/day</th><th class="r">Use/day</th><th class="r">Net/day</th></tr></thead><tbody>
-       ${m.bRows.map(r => `<tr><td class="mono">${esc(r.planet)}</td><td class="r mono muted">${fmt1(r.prod)}</td><td class="r mono muted">${fmt1(r.cons)}</td><td class="r mono ${r.net >= 0 ? 'good' : 'bad'}">${r.net >= 0 ? '+' : ''}${fmt1(r.net)}</td></tr>`).join('')}
-       </tbody><tfoot><tr><td>TOTAL</td><td class="r">${fmt1(m.prod)}</td><td class="r">${fmt1(m.cons)}</td><td class="r">${m.net >= 0 ? '+' : ''}${fmt1(m.net)}</td></tr></tfoot></table>`
+    ? `<table><thead><tr><th>Planet</th><th class="r">Prod/day</th><th class="r">Use/day</th><th class="r">Net/day</th><th class="r">Site storage</th></tr></thead><tbody>
+       ${m.bRows.map(r => `<tr><td class="mono">${esc(r.planet)}</td><td class="r mono muted">${fmt1(r.prod)}</td><td class="r mono muted">${fmt1(r.cons)}</td><td class="r mono ${r.net >= 0 ? 'good' : 'bad'}">${r.net >= 0 ? '+' : ''}${fmt1(r.net)}</td>${fillCell(r.planet)}</tr>`).join('')}
+       </tbody><tfoot><tr><td>TOTAL</td><td class="r">${fmt1(m.prod)}</td><td class="r">${fmt1(m.cons)}</td><td class="r">${m.net >= 0 ? '+' : ''}${fmt1(m.net)}</td><td></td></tr></tfoot></table>`
     : (DATA.burn
         ? '<div class="empty-state">No production or consumption.</div>'
         : '<div class="empty-state">No PUNoted token — production and use unavailable. Enter it above and press LOAD.</div>');
