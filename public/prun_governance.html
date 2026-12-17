@@ -90,7 +90,7 @@
   <button class="primary" onclick="lookup()">GO</button>
 </div>
 
-<div class="status" id="statusBar">Enter a planet. Data: FIO REST, public — no key needed.</div>
+<div class="status" id="statusBar">Enter a planet. Data: FIO public endpoints — no key needed.</div>
 
 <div id="content" class="hidden">
 
@@ -118,10 +118,21 @@
     <div class="table-wrap" style="margin-top:1rem;"><div id="cogcVotes"></div></div>
   </div>
 
+  <div class="panel">
+    <div class="panel-title">Population</div>
+    <div id="popSummary" style="margin-bottom:10px;"></div>
+    <div class="grid-2">
+      <div class="table-wrap"><div id="popTiers"></div></div>
+      <div class="table-wrap"><div id="popNeeds"></div></div>
+    </div>
+    <div class="table-wrap" style="margin-top:1rem;"><div id="popHistory"></div></div>
+  </div>
+
 </div>
 
 <script>
 const FIO_BASE = 'https://rest.fnar.net';
+const FIO_API = 'https://api.fnar.net';
 const $ = id => document.getElementById(id);
 let PLANETS = [];
 
@@ -152,17 +163,24 @@ async function lookup() {
   if (!raw) { setStatus('err', 'Enter a planet name or natural id.'); return; }
   setStatus('busy', 'Fetching planet data…');
   try {
-    const r = await fetch(`${FIO_BASE}/planet/${encodeURIComponent(raw)}`);
+    const [r, ra] = await Promise.all([
+      fetch(`${FIO_BASE}/planet/${encodeURIComponent(raw)}`),
+      fetch(`${FIO_API}/planet/${encodeURIComponent(raw)}?include_population_reports=true`).catch(() => null),
+    ]);
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const d = await r.json();
-    render(d);
-    setStatus('ok', `Planet ${d.PlanetName || d.PlanetNaturalId} loaded from FIO REST.`);
+    let pop = [];
+    if (ra && ra.ok) {
+      try { const a = await ra.json(); pop = a.PopulationReports || []; } catch (e) { pop = []; }
+    }
+    render(d, pop);
+    setStatus('ok', `Planet ${d.PlanetName || d.PlanetNaturalId} loaded from FIO.`);
   } catch (e) {
     setStatus('err', 'Lookup failed: ' + e.message);
   }
 }
 
-function render(d) {
+function render(d, popReports) {
   $('content').classList.remove('hidden');
 
   $('planetStats').innerHTML = `
@@ -224,6 +242,66 @@ function render(d) {
          <td class="r mono muted">${esc(dateOf(v.VoteTimeEpochMs))}</td></tr>`).join('')}
        </tbody></table>`
     : '<div class="empty-state">No COGC votes recorded.</div>';
+
+  renderPopulation(popReports);
+}
+
+const TIERS = ['Pioneer', 'Settler', 'Technician', 'Engineer', 'Scientist'];
+const NEEDS = [['LifeSupport', 'Life support'], ['Safety', 'Safety'], ['Health', 'Health'], ['Comfort', 'Comfort'], ['Culture', 'Culture'], ['Education', 'Education']];
+const pct = v => (v == null || isNaN(v)) ? '—' : (v * 100).toFixed(1) + '%';
+const happyClass = v => v >= 0.7 ? 'good' : v >= 0.5 ? 'warn' : 'bad';
+const needClass = v => v >= 0.7 ? 'good' : v >= 0.4 ? 'warn' : 'bad';
+const dayOf = ts => (ts || '').slice(0, 10);
+
+function renderPopulation(reports) {
+  const list = (reports || []).slice().sort((a, b) => (b.SimulationPeriod || 0) - (a.SimulationPeriod || 0));
+  if (!list.length) {
+    $('popSummary').innerHTML = '';
+    $('popTiers').innerHTML = '<div class="empty-state">No population reports published for this planet.</div>';
+    $('popNeeds').innerHTML = '';
+    $('popHistory').innerHTML = '';
+    return;
+  }
+  const latest = list[0];
+  const total = TIERS.reduce((s, t) => s + (latest['NextPopulation' + t] || 0), 0);
+  const diff = TIERS.reduce((s, t) => s + (latest['PopulationDifference' + t] || 0), 0);
+
+  $('popSummary').innerHTML = `<div class="stats-panel">
+    <div class="stat-block"><div class="stat-label">Population</div><div class="stat-val">${fmt(total)}</div><div class="stat-sub ${diff >= 0 ? 'good' : 'bad'}">${diff >= 0 ? '+' : ''}${fmt(diff)} this period</div></div>
+    <div class="stat-block"><div class="stat-label">Report period</div><div class="stat-val">${esc(latest.SimulationPeriod)}</div><div class="stat-sub">${esc(dayOf(latest.ReportTimestamp))}</div></div>
+    <div class="stat-block"><div class="stat-label">Reports</div><div class="stat-val">${list.length}</div><div class="stat-sub">latest first</div></div>
+  </div>`;
+
+  $('popTiers').innerHTML = `<table><thead><tr><th>Tier</th><th class="r">Population</th><th class="r">Change</th><th class="r">Happiness</th><th class="r">Unemployed</th><th class="r">Open jobs</th></tr></thead><tbody>
+    ${TIERS.map(t => {
+      const p = latest['NextPopulation' + t] || 0;
+      const c = latest['PopulationDifference' + t] || 0;
+      const h = latest['AverageHappiness' + t];
+      const u = latest['UnemploymentRate' + t];
+      const j = latest['OpenJobs' + t] || 0;
+      return `<tr><td class="muted">${t}</td><td class="r mono">${fmt(p)}</td><td class="r mono ${c > 0 ? 'good' : c < 0 ? 'bad' : 'muted'}">${c > 0 ? '+' : ''}${fmt(c)}</td>
+        <td class="r mono ${happyClass(h)}">${pct(h)}</td><td class="r mono">${pct(u)}</td><td class="r mono">${fmt(j)}</td></tr>`;
+    }).join('')}
+  </tbody></table>`;
+
+  $('popNeeds').innerHTML = `<table><thead><tr><th>Need fulfilment (latest)</th><th class="r">Fulfilled</th></tr></thead><tbody>
+    ${NEEDS.map(([k, label]) => {
+      const v = latest['NeedFulfillment' + k];
+      return `<tr><td class="muted">${label}</td><td class="r mono ${needClass(v)}">${pct(v)}</td></tr>`;
+    }).join('')}
+  </tbody></table>`;
+
+  $('popHistory').innerHTML = `<table><thead><tr><th>Period</th><th>Date</th>
+    ${TIERS.map(t => `<th class="r">${t}</th>`).join('')}
+    <th class="r">Total</th><th class="r">Change</th></tr></thead><tbody>
+    ${list.map(r => {
+      const tot = TIERS.reduce((s, t) => s + (r['NextPopulation' + t] || 0), 0);
+      const ch = TIERS.reduce((s, t) => s + (r['PopulationDifference' + t] || 0), 0);
+      return `<tr><td class="mono">${esc(r.SimulationPeriod)}</td><td class="mono muted">${esc(dayOf(r.ReportTimestamp))}</td>
+        ${TIERS.map(t => `<td class="r mono">${fmt(r['NextPopulation' + t] || 0)}</td>`).join('')}
+        <td class="r mono">${fmt(tot)}</td><td class="r mono ${ch > 0 ? 'good' : ch < 0 ? 'bad' : 'muted'}">${ch > 0 ? '+' : ''}${fmt(ch)}</td></tr>`;
+    }).join('')}
+  </tbody></table>`;
 }
 
 (function init() {
