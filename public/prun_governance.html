@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PrUn Planetary Governance</title>
+<style>
+  :root {
+    --bg: #0f1117; --bg2: #181c27; --bg3: #1e2333;
+    --border: #2a3045; --border2: #3a4460;
+    --text: #e2e8f0; --text2: #8892a4; --text3: #555f72;
+    --accent: #4f8ef7; --green: #4ade80; --orange: #fb923c; --red: #f87171; --yellow: #facc15;
+    --mono: 'Courier New', monospace; --radius: 6px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    font-size: 14px; line-height: 1.5; padding: 1.5rem;
+    max-width: 1500px; margin: 0 auto;
+  }
+
+  .top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 1rem; }
+  h1 { font-size: 13px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase;
+       color: var(--text2); display: flex; align-items: center; gap: 8px; }
+  h1::before { content: ''; width: 8px; height: 8px; background: var(--accent); border-radius: 50%; }
+  input {
+    background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius);
+    color: var(--text); padding: 8px 10px; font-size: 13px; font-family: var(--mono); outline: none;
+  }
+  input:focus { border-color: var(--accent); }
+  button {
+    background: var(--bg3); border: 1px solid var(--border); border-radius: var(--radius);
+    color: var(--text); padding: 8px 14px; font-size: 13px; font-family: inherit; cursor: pointer;
+  }
+  button:hover { background: var(--border); border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button.primary:hover { background: #6aa0f9; }
+
+  .status { font-size: 13px; color: var(--text2); margin-bottom: 1rem; min-height: 16px; font-family: var(--mono); }
+  .spinner { display:inline-block; width:10px; height:10px; margin-right:6px; border:2px solid var(--border);
+             border-top-color: var(--accent); border-radius:50%; animation: spin .8s linear infinite; vertical-align:-1px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .panel { background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius);
+           padding: 1rem 1.25rem; margin-bottom: 1rem; }
+  .panel-title { font-size: 12px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase;
+                 color: var(--text3); margin-bottom: 0.75rem; }
+
+  .stats-panel { display: flex; align-items: stretch; flex-wrap: wrap; }
+  .stat-block { padding: 0 20px; display: flex; flex-direction: column; gap: 2px; border-right: 1px solid var(--border); }
+  .stat-block:first-child { padding-left: 0; }
+  .stat-block:last-child { border-right: none; padding-right: 0; }
+  .stat-label { font-size: 11px; color: var(--text3); text-transform: uppercase; letter-spacing: 0.08em; }
+  .stat-val { font-size: 22px; font-family: var(--mono); color: var(--text); line-height: 1.2; }
+  .stat-sub { font-size: 12px; font-family: var(--mono); color: var(--text2); }
+
+  .table-wrap { border: 1px solid var(--border); border-radius: var(--radius); overflow-x: auto; background: var(--bg2); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; padding: 8px; font-size: 12px; font-weight: 600; text-transform: uppercase;
+       letter-spacing: 0.06em; color: var(--text3); border-bottom: 1px solid var(--border); white-space: nowrap; background: var(--bg3); }
+  th.r, td.r { text-align: right; }
+  td { padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  tbody tr:last-child td { border-bottom: none; }
+  tbody tr:hover td { background: var(--bg3); }
+  tfoot td { background: var(--bg3); border-top: 1px solid var(--border2); border-bottom: none;
+             font-size: 12px; font-weight: 600; font-family: var(--mono); color: var(--text2); padding: 8px; }
+  .mono { font-family: var(--mono); }
+  .muted { color: var(--text2); }
+  .dim { color: var(--text3); }
+  .good { color: var(--green); }
+  .warn { color: var(--orange); }
+  .bad { color: var(--red); }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+  @media (max-width: 900px) { .grid-2 { grid-template-columns: 1fr; } }
+  .empty-state { padding: 24px 16px; text-align: center; color: var(--text3); font-size: 13px; font-family: var(--mono); }
+  .hidden { display: none; }
+  .flag { display: inline-block; font-size: 11px; font-family: var(--mono); padding: 2px 8px; margin: 0 6px 6px 0;
+          border: 1px solid var(--border); border-radius: 999px; color: var(--text2); }
+  .flag.on { border-color: var(--green); color: var(--green); }
+  .flag.off { color: var(--text3); }
+</style>
+</head>
+<body>
+
+<div class="top">
+  <h1>Planetary Governance</h1>
+  <input id="planetInput" list="planetList" placeholder="planet (e.g. VH-331g)" autocomplete="off" style="width:220px">
+  <datalist id="planetList"></datalist>
+  <button class="primary" onclick="lookup()">GO</button>
+</div>
+
+<div class="status" id="statusBar">Enter a planet. Data: FIO REST, public — no key needed.</div>
+
+<div id="content" class="hidden">
+
+  <div class="panel">
+    <div class="panel-title">Planet</div>
+    <div class="stats-panel" id="planetStats"></div>
+    <div style="margin-top:12px;" id="planetFlags"></div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-title">Governance fees</div>
+    <div class="grid-2">
+      <div class="table-wrap"><div id="feesSummary"></div></div>
+      <div class="table-wrap"><div id="feesProd"></div></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-title">COGC</div>
+    <div id="cogcSummary" style="margin-bottom:10px;"></div>
+    <div class="grid-2">
+      <div class="table-wrap"><div id="cogcUpkeep"></div></div>
+      <div class="table-wrap"><div id="cogcPrograms"></div></div>
+    </div>
+    <div class="table-wrap" style="margin-top:1rem;"><div id="cogcVotes"></div></div>
+  </div>
+
+</div>
+
+<script>
+const FIO_BASE = 'https://rest.fnar.net';
+const $ = id => document.getElementById(id);
+let PLANETS = [];
+
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+const fmt = n => (n == null || isNaN(n)) ? '—' : Math.round(n).toLocaleString('en-US');
+const fmt1 = n => (n == null || isNaN(n)) ? '—' : (Math.round(n * 10) / 10).toLocaleString('en-US');
+function dateOf(ms) {
+  if (!ms) return '—';
+  const d = new Date(ms);
+  return isNaN(d) ? String(ms) : d.toISOString().slice(0, 16).replace('T', ' ');
+}
+function setStatus(kind, msg) {
+  const el = $('statusBar');
+  el.innerHTML = (kind === 'busy' ? '<span class="spinner"></span>' : '') + esc(msg);
+  el.style.color = kind === 'err' ? 'var(--red)' : 'var(--text2)';
+}
+
+async function ensurePlanets() {
+  if (PLANETS.length) return;
+  try {
+    PLANETS = await (await fetch('all_planets.json', { cache: 'force-cache' })).json();
+    $('planetList').innerHTML = PLANETS.map(p => `<option value="${esc(p.NaturalId)}">${esc(p.Name || p.NaturalId)}</option>`).join('');
+  } catch (e) { /* autocomplete only */ }
+}
+
+async function lookup() {
+  const raw = $('planetInput').value.trim();
+  if (!raw) { setStatus('err', 'Enter a planet name or natural id.'); return; }
+  setStatus('busy', 'Fetching planet data…');
+  try {
+    const r = await fetch(`${FIO_BASE}/planet/${encodeURIComponent(raw)}`);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const d = await r.json();
+    render(d);
+    setStatus('ok', `Planet ${d.PlanetName || d.PlanetNaturalId} loaded from FIO REST.`);
+  } catch (e) {
+    setStatus('err', 'Lookup failed: ' + e.message);
+  }
+}
+
+function render(d) {
+  $('content').classList.remove('hidden');
+
+  $('planetStats').innerHTML = `
+    <div class="stat-block"><div class="stat-label">Planet</div><div class="stat-val" style="font-size:18px">${esc(d.PlanetName || d.PlanetNaturalId || '—')}</div><div class="stat-sub">${esc(d.PlanetNaturalId || '')}</div></div>
+    <div class="stat-block"><div class="stat-label">Tier</div><div class="stat-val">${d.PlanetTier != null ? esc(d.PlanetTier) : '—'}</div><div class="stat-sub">&nbsp;</div></div>
+    <div class="stat-block"><div class="stat-label">Faction</div><div class="stat-val" style="font-size:18px">${esc(d.FactionName || d.FactionCode || '—')}</div><div class="stat-sub">${esc(d.FactionCode || '')}</div></div>
+    <div class="stat-block"><div class="stat-label">Currency</div><div class="stat-val" style="font-size:18px">${esc(d.CurrencyCode || '—')}</div><div class="stat-sub">${esc(d.CurrencyName || '')}</div></div>
+    <div class="stat-block"><div class="stat-label">Governing entity</div><div class="stat-val" style="font-size:14px">${esc(d.GoverningEntity || '—')}</div><div class="stat-sub">${esc(d.PopulationId || '')}</div></div>`;
+
+  const flags = [
+    ['Local market', d.HasLocalMarket], ['COGC', d.HasChamberOfCommerce], ['Warehouse', d.HasWarehouse],
+    ['Admin center', d.HasAdministrationCenter], ['Shipyard', d.HasShipyard],
+  ];
+  $('planetFlags').innerHTML = flags.map(([n, v]) => `<span class="flag ${v ? 'on' : 'off'}">${esc(n)}: ${v ? 'yes' : 'no'}</span>`).join('');
+
+  // fees summary
+  $('feesSummary').innerHTML = `<table><thead><tr><th>Fee</th><th class="r">Value</th></tr></thead><tbody>
+    <tr><td class="muted">Local market fee base</td><td class="r mono">${d.BaseLocalMarketFee != null ? fmt1(d.BaseLocalMarketFee) : '—'}</td></tr>
+    <tr><td class="muted">Local market fee factor</td><td class="r mono">${d.LocalMarketFeeFactor != null ? fmt1(d.LocalMarketFeeFactor) : '—'}</td></tr>
+    <tr><td class="muted">Warehouse fee</td><td class="r mono">${d.WarehouseFee != null ? fmt1(d.WarehouseFee) : '—'}</td></tr>
+    <tr><td class="muted">Establishment fee</td><td class="r mono">${d.EstablishmentFee != null ? fmt1(d.EstablishmentFee) : '—'}</td></tr>
+  </tbody></table>`;
+
+  // production fees
+  const pf = (d.ProductionFees || []).slice().sort((a, b) => (a.Category + a.WorkforceLevel).localeCompare(b.Category + b.WorkforceLevel));
+  $('feesProd').innerHTML = pf.length
+    ? `<table><thead><tr><th>Category</th><th>Workforce</th><th class="r">Fee</th></tr></thead><tbody>
+       ${pf.map(f => `<tr><td class="muted">${esc(f.Category)}</td><td class="muted">${esc(f.WorkforceLevel)}</td><td class="r mono">${fmt(f.FeeAmount)} ${esc(f.FeeCurrency || '')}</td></tr>`).join('')}
+       </tbody></table>`
+    : '<div class="empty-state">No production fees published for this planet.</div>';
+
+  // COGC
+  const progs = (d.COGCPrograms || []).slice().sort((a, b) => (b.EndEpochMs || 0) - (a.EndEpochMs || 0));
+  const cur = progs.find(p => (p.EndEpochMs || 0) > Date.now());
+  $('cogcSummary').innerHTML = `<div class="mono" style="font-size:13px;">Status: <span class="${d.COGCProgramStatus === 'ACTIVE' ? 'good' : 'warn'}">${esc(d.COGCProgramStatus || '—')}</span>` +
+    (cur ? ` &nbsp;·&nbsp; Current program: ${esc(cur.ProgramType)} (ends ${esc(dateOf(cur.EndEpochMs))})` : '') + '</div>';
+
+  const up = d.COGCUpkeep || [];
+  $('cogcUpkeep').innerHTML = up.length
+    ? `<table><thead><tr><th>Upkeep</th><th class="r">Required</th><th class="r">Current</th><th class="r">Due</th></tr></thead><tbody>
+       ${up.map(u => `<tr><td class="mono">${esc(u.MaterialTicker)} <span class="muted">${esc(u.MaterialName || '')}</span></td>
+         <td class="r mono">${fmt(u.MaterialAmount)}</td>
+         <td class="r mono ${(+u.CurrentAmount >= +u.MaterialAmount) ? 'good' : 'warn'}">${fmt(u.CurrentAmount)}</td>
+         <td class="r mono muted">${esc(dateOf(u.DueDateEpochMs))}</td></tr>`).join('')}
+       </tbody></table>`
+    : '<div class="empty-state">No COGC upkeep data.</div>';
+
+  $('cogcPrograms').innerHTML = progs.length
+    ? `<table><thead><tr><th>Programme</th><th class="r">Start</th><th class="r">End</th></tr></thead><tbody>
+       ${progs.slice(0, 12).map(p => `<tr><td class="muted">${esc(p.ProgramType || '—')}</td><td class="r mono muted">${esc(dateOf(p.StartEpochMs))}</td><td class="r mono muted">${esc(dateOf(p.EndEpochMs))}</td></tr>`).join('')}
+       </tbody></table>`
+    : '<div class="empty-state">No COGC programme history.</div>';
+
+  const votes = (d.COGCVotes || []).slice().sort((a, b) => (b.Influence || 0) - (a.Influence || 0));
+  $('cogcVotes').innerHTML = votes.length
+    ? `<table><thead><tr><th>Company</th><th>Code</th><th class="r">Influence</th><th>Vote</th><th class="r">Voted</th></tr></thead><tbody>
+       ${votes.map(v => `<tr><td class="mono">${esc(v.CompanyName || '—')}</td><td class="muted">${esc(v.CompanyCode || '')}</td>
+         <td class="r mono">${fmt1(v.Influence)}</td><td class="muted">${esc(v.VoteType || '—')}</td>
+         <td class="r mono muted">${esc(dateOf(v.VoteTimeEpochMs))}</td></tr>`).join('')}
+       </tbody></table>`
+    : '<div class="empty-state">No COGC votes recorded.</div>';
+}
+
+(function init() {
+  ensurePlanets();
+  $('planetInput').addEventListener('keydown', e => { if (e.key === 'Enter') lookup(); });
+})();
+</script>
+</body>
+</html>
