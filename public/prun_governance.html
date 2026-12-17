@@ -170,7 +170,7 @@ function render(d) {
     <div class="stat-block"><div class="stat-label">Tier</div><div class="stat-val">${d.PlanetTier != null ? esc(d.PlanetTier) : '—'}</div><div class="stat-sub">&nbsp;</div></div>
     <div class="stat-block"><div class="stat-label">Faction</div><div class="stat-val" style="font-size:18px">${esc(d.FactionName || d.FactionCode || '—')}</div><div class="stat-sub">${esc(d.FactionCode || '')}</div></div>
     <div class="stat-block"><div class="stat-label">Currency</div><div class="stat-val" style="font-size:18px">${esc(d.CurrencyCode || '—')}</div><div class="stat-sub">${esc(d.CurrencyName || '')}</div></div>
-    <div class="stat-block"><div class="stat-label">Governing entity</div><div class="stat-val" style="font-size:14px">${esc(d.GoverningEntity || '—')}</div><div class="stat-sub">${esc(d.PopulationId || '')}</div></div>`;
+    <div class="stat-block"><div class="stat-label">Governing entity</div><div class="stat-val" style="font-size:16px">Government of ${esc(d.PlanetName || d.PlanetNaturalId || '—')}</div><div class="stat-sub">${esc(d.GoverningEntity || '—')}</div></div>`;
 
   const flags = [
     ['Local market', d.HasLocalMarket], ['COGC', d.HasChamberOfCommerce], ['Warehouse', d.HasWarehouse],
