@@ -38,3 +38,4 @@ Live base: **https://prun-toolset.onrender.com**
 |------|-----|-------|
 | Planetary Governance | https://prun-toolset.onrender.com/prun_governance.html | FIO REST (no key); unlisted — not linked from home |
 | Material Board | https://prun-toolset.onrender.com/prun_material_board.html | FIO REST + PUNoted; unlisted — not linked from home |
+| FIO API Endpoints | https://prun-toolset.onrender.com/prun_fio_api.html | FIO REST + Swagger GET surface reference; unlisted — not linked from home |
