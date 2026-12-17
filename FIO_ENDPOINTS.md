@@ -70,7 +70,7 @@ Notes:
 | `/csv/buildingworkforces` | none | Building workforce information |
 | `/csv/burnrate` | apikey + username (query) | A specified user's burnrate |
 | `/csv/cxos` | apikey + username (query) | A specified user's CXOS trades |
-| `/csv/cxpc/{Ticker}` | none | CXPC data for a given ticker |
+| `/csv/cxpc/{Ticker}` | none (400 — broken?) | CXPC data for a given ticker |
 | `/csv/infrastructure/allinfos` | none | All infrastructure infos |
 | `/csv/infrastructure/allreports` | none | All infrastructure reports |
 | `/csv/infrastructure/infos/{Planet}` | none | Infrastructure infos for a given planet |
@@ -228,8 +228,8 @@ Notes:
 | `/csv/resources` | none | Gets all resource materials (extractable from a planet) |
 | `/csv/ships` | apikey (query) | Retrieve ships |
 | `/csv/sites` | apikey (query) | Retrieves sites |
-| `/csv/systemlinks` | none | Retrieves system links |
-| `/csv/systems` | none | Retrieves system information |
+| `/csv/systemlinks` | none (400 — broken?) | Retrieves system links |
+| `/csv/systems` | none (400 — broken?) | Retrieves system information |
 | `/csv/workforceneeds` | apikey (query) | Retrieves workforce needs |
 | `/csv/workforces` | apikey (query) | Retrieves workforce data |
 | `/cx/cxos` | Swagger key | Retrieves CXOS data for the provided UserName(s) |
@@ -288,3 +288,20 @@ Notes:
 | `/sites/workforces` | Swagger key | Retrieves Workforces for the provided UserName(s) |
 | `/storage` | Swagger key | Retrieves Storages for the provided UserName(s) |
 | `/storage/warehouseinfo` | Swagger key | Retrieves warehouse information for the provided UserName(s) / group |
+
+## CSV endpoints — tested without a key (2026-12-17)
+
+| Host | 200 no key | 200 no key with `?planet=` | Key via `?apikey=&username=` | 400 with no key / broken |
+|---|---|---|---|---|
+| rest.fnar.net | 25 | — | 5: burnrate, cxos, inventory, sites, workforce | 1: cxpc/{Ticker} (400, 0-byte body) |
+| api.fnar.net | 16 | 2: localmarket, planetreports | 12: balances, burn, contracts, cxos, cxos/historical, inventory, reclaimables, repairs, ships, sites, workforceneeds, workforces | 2: systemlinks, systems |
+
+Public CSVs on rest.fnar.net: bids, buildingcosts, buildingrecipes, buildings, buildingworkforces,
+infrastructure/allinfos, infrastructure/allreports, infrastructure/infos/{Planet}, infrastructure/report/{Planet},
+localmarket/buy/{Planet}, localmarket/sell/{Planet}, localmarket/ship/{Planet}, materials, orders,
+planetdetail, planetproductionfees, planetresources, planets, prices, prices/condensed, recipeinputs,
+recipeoutputs, systemlinks, systemplanets, systems.
+
+Public CSVs on api.fnar.net: bids, buildingcosts, buildingrecipes, buildings, buildingworkforces,
+materials, orders, planetdetail, planetproductionfees, planetresources, planets, prices, prices/condensed,
+recipeinputs, recipeoutputs, resources (+ localmarket & planetreports with `?planet=`).
