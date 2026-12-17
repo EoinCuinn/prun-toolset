@@ -32,3 +32,8 @@ Live base: **https://prun-toolset.onrender.com**
 | Base Repair | https://prun-toolset.onrender.com/prun_base_repair.html |
 | Flight Log | https://prun-toolset.onrender.com/prun_flight_log.html |
 | Flight Planner Roadmap | https://prun-toolset.onrender.com/prun-flight-planner-roadmap.html |
+
+## Private — URL only, no launcher button
+| Tool | URL | Notes |
+|------|-----|-------|
+| Planetary Governance | https://prun-toolset.onrender.com/prun_governance.html | FIO REST (no key); unlisted — not linked from home |
