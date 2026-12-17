@@ -211,7 +211,7 @@ Notes:
 | `/csv/cxos` | apikey (query) | Retrieves cxos |
 | `/csv/cxos/historical` | apikey (query) | Retrieves historical cxos trade information |
 | `/csv/inventory` | apikey (query) | Retrieves inventory |
-| `/csv/localmarket` | none | Retrieves LM Ads |
+| `/csv/localmarket` | none — needs ?planet= | Retrieves LM Ads |
 | `/csv/materials` | none | Gets all materials |
 | `/csv/orders` | none | Retrieves all orders |
 | `/csv/planetdetail` | none | Retrieves planet detail information |
