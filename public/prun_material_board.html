@@ -230,7 +230,7 @@ const FIO_BASE = 'https://rest.fnar.net';
 const PN_BASE  = 'https://api.punoted.net/v1';
 const CACHE_TTL = 5 * 60 * 1000;
 const LS = { fio: 'prun_apikey', pn: 'prun_punoted_allkey', user: 'prun_cis_user', cfg: 'prun_cis_cfg' };
-const BUILD = '2026-11-28b';
+const BUILD = '2026-12-19a';
 // Temporary: hide counterparty names until they are supplied.
 const MASK_COUNTERPARTY = true;   // shown in the header so a stale cached page is obvious
 
@@ -656,16 +656,34 @@ function buildModel() {
     const free = stock + incoming + prod * CFG.horizonDays - outgoing - commit;
     const cover = net < 0 ? stock / -net : Infinity;
 
-    // Saturday column: stock + production until Saturday, against commitments due Saturday.
+    // Everything due on or before a day shares one pool, so commitments for the
+    // same material and day are checked against their combined total instead of
+    // each being compared with all of the stock.
+    const needByDay = new Map();
+    for (const r of commitRows) {
+      if (r.pending) continue;
+      needByDay.set(r.days, (needByDay.get(r.days) || 0) + r.unitsDue);
+    }
+    const dayTotals = new Map();
+    let needSoFar = 0;
+    for (const d of [...needByDay.keys()].sort((a, b) => a - b)) {
+      needSoFar += needByDay.get(d);
+      dayTotals.set(d, { need: needSoFar, gap: stock + incoming + prod * d - needSoFar });
+    }
+
+    // Saturday column: stock + production until Saturday, against everything due by Saturday.
     const satDays = daysUntilWeekday('Sat');
-    const satNeed = commitRows.filter(r => r.due === 'Sat' && !r.pending).reduce((s, r) => s + r.unitsDue, 0);
+    let satNeed = 0;
+    for (const [d, n] of needByDay) if (d <= satDays) satNeed += n;
     const satHave = stock + incoming + prod * satDays;
     const satGap = satHave - satNeed;
 
-    // Each commitment is measured against its own due day.
+    // Each commitment row shows the combined position for its due day.
     const dueRows = commitRows.map(r => {
       const have = stock + incoming + prod * r.days;
-      return { ...r, have, gap: have - r.unitsDue };
+      const day = dayTotals.get(r.days);
+      return { ...r, have, needByThen: day ? day.need : 0,
+               gap: r.pending ? 0 : (day ? day.gap : have - r.unitsDue) };
     });
     const shortOne = dueRows.find(r => !r.pending && r.gap < 0) || null;
 
@@ -806,7 +824,7 @@ function renderCommitments() {
   const cc = $('commitCount'); if (cc) cc.textContent = `${rows.length}`;
 
   host.innerHTML = `<table>
-    <thead><tr><th>Due</th><th>Material</th><th>Person</th><th>Location</th><th>Cont</th><th class="r">Rate</th><th class="r">Units due</th><th class="r">Have by then</th><th class="r">Gap</th><th></th></tr></thead>
+    <thead><tr><th>Due</th><th>Material</th><th>Person</th><th>Location</th><th>Cont</th><th class="r">Rate</th><th class="r">Units due</th><th class="r">Due by then</th><th class="r">Have by then</th><th class="r">Gap</th><th></th></tr></thead>
     <tbody>${rows.map(r => `<tr>
       <td class="muted">${esc(r.due)}${r.days === 0 ? ' (today)' : ` (${r.days}d)`}</td>
       <td><span class="mat">${esc(r.ticker)}</span> <span class="mat-name">${esc(r.name)}</span></td>
@@ -815,11 +833,12 @@ function renderCommitments() {
       <td class="muted">${esc(contLabel(r.cont))}</td>
       <td class="r mono muted">${fmt(r.units)}/${r.per}</td>
       <td class="r mono">${fmt1(r.unitsDue)}</td>
+      <td class="r mono ${r.pending ? 'dim' : 'muted'}">${r.pending ? '—' : fmt1(r.needByThen)}</td>
       <td class="r mono muted">${fmt1(r.have)}</td>
       <td class="r mono ${r.pending ? 'dim' : (r.gap >= 0 ? 'good' : 'bad')}">${r.pending ? 'starts ' + esc(dateOf(r.starts)) : ((r.gap >= 0 ? '+' : '') + fmt1(r.gap))}</td>
       <td><button class="small" title="Build and copy the XIT package" onclick="exportCommit(${r.idx})">XIT</button></td>
     </tr>`).join('')}</tbody>
-    <tfoot><tr><td colspan="6">${rows.length} commitment${rows.length === 1 ? '' : 's'}${shortCount ? ` · ${shortCount} short` : ' · all covered'}</td><td colspan="4"></td></tr></tfoot>
+    <tfoot><tr><td colspan="6">${rows.length} commitment${rows.length === 1 ? '' : 's'}${shortCount ? ` · ${shortCount} short` : ' · all covered'}</td><td colspan="5"></td></tr></tfoot>
   </table>`;
 }
 
@@ -992,7 +1011,7 @@ function detailHTML(m) {
     ? `<div class="subpanel" style="margin-top:14px;">
          <div class="subpanel-title">Commitments by due day</div>
          <table>
-           <thead><tr><th>Person</th><th>Location</th><th>Cont</th><th>Due</th><th class="r">Units due</th><th class="r">Have by then</th><th class="r">Gap</th></tr></thead>
+           <thead><tr><th>Person</th><th>Location</th><th>Cont</th><th>Due</th><th class="r">Units due</th><th class="r">Due by then</th><th class="r">Have by then</th><th class="r">Gap</th></tr></thead>
            <tbody>
              ${m.dueRows.map(r => `<tr>
                <td class="mono">${esc(whoName(r.who))}${r.note ? `<div class="mat-name">${esc(r.note)}</div>` : ''}</td>
@@ -1000,6 +1019,7 @@ function detailHTML(m) {
                <td class="muted">${esc(contLabel(r.cont))}</td>
                <td class="muted">${esc(r.due)}${r.days === 0 ? ' (today)' : ` (${r.days}d)`}</td>
                <td class="r mono">${fmt1(r.unitsDue)}</td>
+               <td class="r mono ${r.pending ? 'dim' : 'muted'}">${r.pending ? '—' : fmt1(r.needByThen)}</td>
                <td class="r mono muted">${fmt1(r.have)}</td>
                <td class="r mono ${r.pending ? 'dim' : (r.gap >= 0 ? 'good' : 'bad')}">${r.pending ? 'starts ' + esc(dateOf(r.starts)) : ((r.gap >= 0 ? '+' : '') + fmt1(r.gap))}</td>
              </tr>`).join('')}
