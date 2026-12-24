@@ -230,7 +230,7 @@ const FIO_BASE = 'https://rest.fnar.net';
 const PN_BASE  = 'https://api.punoted.net/v1';
 const CACHE_TTL = 5 * 60 * 1000;
 const LS = { fio: 'prun_apikey', pn: 'prun_punoted_allkey', user: 'prun_cis_user', cfg: 'prun_cis_cfg' };
-const BUILD = '2026-12-25a';
+const BUILD = '2026-12-25b';
 // Temporary: hide counterparty names until they are supplied.
 const MASK_COUNTERPARTY = true;   // shown in the header so a stale cached page is obvious
 
@@ -536,7 +536,6 @@ const TYPE_LABEL = {
   STL_FUEL_STORE: 'STL fuel', FTL_FUEL_STORE: 'FTL fuel',
 };
 const nameOf = t => (MATERIALS.find(m => m.Ticker === t) || {}).Name || '';
-const locKey = s => String(s || '').trim().toLowerCase();
 const STALE_MS = 24 * 60 * 60 * 1000;
 // FIO sends the capture time of each storage snapshot (ISO, UTC).
 function parseTs(v) {
@@ -678,67 +677,34 @@ function buildModel() {
     const free = stock + incoming + prod * CFG.horizonDays - outgoing - commit;
     const cover = net < 0 ? stock / -net : Infinity;
 
-    // Each commitment is checked against the pool at its own location: stock there
-    // (ship holds excluded), incoming deliveries destined there, and production on
-    // that planet. A blank location falls back to the whole empire.
-    const pools = new Map();
-    const poolFor = key => {
-      if (pools.has(key)) return pools.get(key);
-      const p = !key ? { stock, prod, incoming } : {
-        stock: sRows.filter(r => !r.ship && locKey(r.name) === key).reduce((s, r) => s + r.amt, 0),
-        prod: bRows.filter(r => locKey(r.planet) === key).reduce((s, r) => s + r.prod, 0),
-        incoming: cRows.filter(r => r.dir === 'in' && locKey(r.dest) === key).reduce((s, r) => s + r.amt, 0),
-      };
-      pools.set(key, p);
-      return p;
-    };
-
-    // Everything due on or before a day at the same location shares that location's
-    // pool, so commitments are checked against their combined total instead of each
-    // being compared with all of the stock.
-    const needByLoc = new Map();   // location key -> Map(days -> units due)
+    // Everything due on or before a day shares one pool, so commitments for the
+    // same material and day are checked against their combined total instead of
+    // each being compared with all of the stock. The pool is empire-wide (bases,
+    // warehouses and production anywhere): the commitment's location is only
+    // where the contract is raised — goods are produced and shipped to it.
+    const needByDay = new Map();
     for (const r of commitRows) {
       if (r.pending) continue;
-      const k = locKey(r.location);
-      if (!needByLoc.has(k)) needByLoc.set(k, new Map());
-      const needMap = needByLoc.get(k);
-      needMap.set(r.days, (needMap.get(r.days) || 0) + r.unitsDue);
+      needByDay.set(r.days, (needByDay.get(r.days) || 0) + r.unitsDue);
     }
-    const dayTotals = new Map();   // location key -> Map(days -> { need, gap })
-    for (const [k, needMap] of needByLoc) {
-      const pool = poolFor(k);
-      const tot = new Map();
-      let needSoFar = 0;
-      for (const d of [...needMap.keys()].sort((a, b) => a - b)) {
-        needSoFar += needMap.get(d);
-        tot.set(d, { need: needSoFar, gap: pool.stock + pool.incoming + pool.prod * d - needSoFar });
-      }
-      dayTotals.set(k, tot);
+    const dayTotals = new Map();
+    let needSoFar = 0;
+    for (const d of [...needByDay.keys()].sort((a, b) => a - b)) {
+      needSoFar += needByDay.get(d);
+      dayTotals.set(d, { need: needSoFar, gap: stock + incoming + prod * d - needSoFar });
     }
 
-    // Saturday column: everything due by Saturday, each location's pool against its
-    // own need; when several locations are short or spare, the worst one shows.
+    // Saturday column: stock + production until Saturday, against everything due by Saturday.
     const satDays = daysUntilWeekday('Sat');
-    let satNeed = 0, satHave = 0, satGap = 0, satAny = false;
-    for (const [k, needMap] of needByLoc) {
-      let need = 0;
-      for (const [d, n] of needMap) if (d <= satDays) need += n;
-      if (!need) continue;
-      const pool = poolFor(k);
-      const have = pool.stock + pool.incoming + pool.prod * satDays;
-      satNeed += need; satHave += have;
-      const g = have - need;
-      satGap = satAny ? Math.min(satGap, g) : g;
-      satAny = true;
-    }
+    let satNeed = 0;
+    for (const [d, n] of needByDay) if (d <= satDays) satNeed += n;
+    const satHave = stock + incoming + prod * satDays;
+    const satGap = satHave - satNeed;
 
-    // Each commitment row shows the combined position for its due day at its location.
+    // Each commitment row shows the combined position for its due day.
     const dueRows = commitRows.map(r => {
-      const k = locKey(r.location);
-      const pool = poolFor(k);
-      const have = pool.stock + pool.incoming + pool.prod * r.days;
-      const tot = dayTotals.get(k);
-      const day = tot && tot.get(r.days);
+      const have = stock + incoming + prod * r.days;
+      const day = dayTotals.get(r.days);
       return { ...r, have, needByThen: day ? day.need : 0,
                gap: r.pending ? 0 : (day ? day.gap : have - r.unitsDue) };
     });
@@ -881,7 +847,7 @@ function renderCommitments() {
   const cc = $('commitCount'); if (cc) cc.textContent = `${rows.length}`;
 
   host.innerHTML = `<table>
-    <thead><tr><th>Due</th><th>Material</th><th>Person</th><th>Location</th><th>Cont</th><th class="r">Rate</th><th class="r">Units due</th><th class="r" title="This material at this location due on or before this day">Due by then</th><th class="r" title="Stock at this location (ship holds excluded) + incoming deliveries there + production there × days until due">Have by then</th><th class="r">Gap</th><th></th></tr></thead>
+    <thead><tr><th>Due</th><th>Material</th><th>Person</th><th>Location</th><th>Cont</th><th class="r">Rate</th><th class="r">Units due</th><th class="r" title="Everything for this material due on or before this day">Due by then</th><th class="r" title="Stock at bases and warehouses (ship holds excluded) + incoming + production × days until due">Have by then</th><th class="r">Gap</th><th></th></tr></thead>
     <tbody>${rows.map(r => `<tr>
       <td class="muted">${esc(r.due)}${r.days === 0 ? ' (today)' : ` (${r.days}d)`}</td>
       <td><span class="mat">${esc(r.ticker)}</span> <span class="mat-name">${esc(r.name)}</span></td>
@@ -959,7 +925,7 @@ function render() {
     <th class="r" title="Bases and warehouses — ship holds excluded" onclick="sortBy('stock')">Stock${arrow('stock')}</th>
     <th class="r" onclick="sortBy('net')">Net / day${arrow('net')}</th>
     <th class="r" onclick="sortBy('cover')">Cover${arrow('cover')}</th>
-    <th class="r" title="Due on or before Saturday, each location's stock against its own need (worst location)" onclick="sortBy('satGap')">Sat${arrow('satGap')}</th>
+    <th class="r" title="Due on or before Saturday vs stock + incoming + production (ship holds excluded)" onclick="sortBy('satGap')">Sat${arrow('satGap')}</th>
     <th class="r plain">Open in / out</th>
     <th class="r" title="Empire-wide over the horizon: stock + incoming + production − outgoing − commitments" onclick="sortBy('free')">Free${arrow('free')}</th>
     <th class="plain">Status</th>
@@ -1073,7 +1039,7 @@ function detailHTML(m) {
     ? `<div class="subpanel" style="margin-top:14px;">
          <div class="subpanel-title">Commitments by due day</div>
          <table>
-           <thead><tr><th>Person</th><th>Location</th><th>Cont</th><th>Due</th><th class="r">Units due</th><th class="r" title="This material at this location due on or before this day">Due by then</th><th class="r" title="Stock at this location (ship holds excluded) + incoming deliveries there + production there × days until due">Have by then</th><th class="r">Gap</th></tr></thead>
+           <thead><tr><th>Person</th><th>Location</th><th>Cont</th><th>Due</th><th class="r">Units due</th><th class="r" title="Everything for this material due on or before this day">Due by then</th><th class="r" title="Stock at bases and warehouses (ship holds excluded) + incoming + production × days until due">Have by then</th><th class="r">Gap</th></tr></thead>
            <tbody>
              ${m.dueRows.map(r => `<tr>
                <td class="mono">${esc(whoName(r.who))}${r.note ? `<div class="mat-name">${esc(r.note)}</div>` : ''}</td>
