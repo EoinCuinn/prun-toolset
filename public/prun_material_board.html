@@ -230,7 +230,7 @@ const FIO_BASE = 'https://rest.fnar.net';
 const PN_BASE  = 'https://api.punoted.net/v1';
 const CACHE_TTL = 5 * 60 * 1000;
 const LS = { fio: 'prun_apikey', pn: 'prun_punoted_allkey', user: 'prun_cis_user', cfg: 'prun_cis_cfg' };
-const BUILD = '2026-12-25b';
+const BUILD = '2026-12-25c';
 // Temporary: hide counterparty names until they are supplied.
 const MASK_COUNTERPARTY = true;   // shown in the header so a stale cached page is obvious
 
@@ -661,10 +661,9 @@ function buildModel() {
 
   MODEL = [...tickers].sort().map(t => {
     const sRows = stockRows(t);
-    // Ship holds are listed but not counted: FIO's ship-store snapshots are often
-    // stale (they linger after unloading and duplicate stock right after loading).
-    const stock = sRows.filter(r => !r.ship).reduce((s, r) => s + r.amt, 0);
-    const shipStock = sRows.filter(r => r.ship).reduce((s, r) => s + r.amt, 0);
+    // Every storage counts, ship holds included: a docked ship's hold is real stock
+    // sitting on site. Each row's FIO capture time is shown so a stale snapshot is visible.
+    const stock = sRows.reduce((s, r) => s + r.amt, 0);
     const bRows = burnRows(t);
     const prod = bRows.reduce((s, r) => s + r.prod, 0);
     const cons = bRows.reduce((s, r) => s + r.cons, 0);
@@ -714,7 +713,7 @@ function buildModel() {
     if (shortOne) status = 'short';
     else if (net < 0 && cover < 7) status = 'fast';
     else if (dueRows.length) status = 'ready';
-    return { ticker: t, name: nameOf(t), stock, shipStock, prod, cons, net, cover, incoming, outgoing, commit, free, status,
+    return { ticker: t, name: nameOf(t), stock, prod, cons, net, cover, incoming, outgoing, commit, free, status,
              satDays, satNeed, satHave, satGap, dueRows, shortDay: shortOne ? shortOne.due : '',
              hasContracts: cRows.length > 0, hasCommitments: commitRows.length > 0, sRows, bRows, cRows };
   });
@@ -847,7 +846,7 @@ function renderCommitments() {
   const cc = $('commitCount'); if (cc) cc.textContent = `${rows.length}`;
 
   host.innerHTML = `<table>
-    <thead><tr><th>Due</th><th>Material</th><th>Person</th><th>Location</th><th>Cont</th><th class="r">Rate</th><th class="r">Units due</th><th class="r" title="Everything for this material due on or before this day">Due by then</th><th class="r" title="Stock at bases and warehouses (ship holds excluded) + incoming + production × days until due">Have by then</th><th class="r">Gap</th><th></th></tr></thead>
+    <thead><tr><th>Due</th><th>Material</th><th>Person</th><th>Location</th><th>Cont</th><th class="r">Rate</th><th class="r">Units due</th><th class="r" title="Everything for this material due on or before this day">Due by then</th><th class="r" title="Stock + incoming + production × days until due">Have by then</th><th class="r">Gap</th><th></th></tr></thead>
     <tbody>${rows.map(r => `<tr>
       <td class="muted">${esc(r.due)}${r.days === 0 ? ' (today)' : ` (${r.days}d)`}</td>
       <td><span class="mat">${esc(r.ticker)}</span> <span class="mat-name">${esc(r.name)}</span></td>
@@ -922,10 +921,10 @@ function render() {
   const arrow = k => SORT.key === k ? `<span class="arrow">${SORT.dir < 0 ? '▼' : '▲'}</span>` : '';
   const head = `<thead><tr>
     <th onclick="sortBy('ticker')">Material${arrow('ticker')}</th>
-    <th class="r" title="Bases and warehouses — ship holds excluded" onclick="sortBy('stock')">Stock${arrow('stock')}</th>
+    <th class="r" title="All storage — bases, warehouses and ship holds" onclick="sortBy('stock')">Stock${arrow('stock')}</th>
     <th class="r" onclick="sortBy('net')">Net / day${arrow('net')}</th>
     <th class="r" onclick="sortBy('cover')">Cover${arrow('cover')}</th>
-    <th class="r" title="Due on or before Saturday vs stock + incoming + production (ship holds excluded)" onclick="sortBy('satGap')">Sat${arrow('satGap')}</th>
+    <th class="r" title="Due on or before Saturday vs stock + incoming + production" onclick="sortBy('satGap')">Sat${arrow('satGap')}</th>
     <th class="r plain">Open in / out</th>
     <th class="r" title="Empire-wide over the horizon: stock + incoming + production − outgoing − commitments" onclick="sortBy('free')">Free${arrow('free')}</th>
     <th class="plain">Status</th>
@@ -986,9 +985,9 @@ function detailHTML(m) {
        ${m.sRows.map(r => {
          const old = r.ts && (now - r.ts) > STALE_MS;
          const when = r.ts ? esc(new Date(r.ts).toLocaleString()) : 'FIO sent no capture time';
-         return `<tr><td class="mono ${r.ship ? 'dim' : ''}">${esc(r.name)}</td><td class="muted">${esc(r.type)}${r.ship ? ' · not counted' : ''}</td><td class="r mono ${r.ship ? 'dim' : ''}">${fmt(r.amt)}</td><td class="r mono ${old ? 'warn' : 'dim'}" title="${when}">${esc(ageText(r.ts))}</td></tr>`;
+         return `<tr><td class="mono">${esc(r.name)}</td><td class="muted">${esc(r.type)}</td><td class="r mono">${fmt(r.amt)}</td><td class="r mono ${old ? 'warn' : 'dim'}" title="${when}">${esc(ageText(r.ts))}</td></tr>`;
        }).join('')}
-       </tbody><tfoot><tr><td colspan="2">TOTAL</td><td class="r">${fmt(m.stock)}</td><td></td></tr>${m.shipStock ? `<tr><td colspan="4" class="dim" style="font-weight:400">Ship holds (${fmt(m.shipStock)}) are listed but not counted — FIO ship-hold snapshots are often stale</td></tr>` : ''}</tfoot></table>`
+       </tbody><tfoot><tr><td colspan="2">TOTAL</td><td class="r">${fmt(m.stock)}</td><td></td></tr></tfoot></table>`
     : '<div class="empty-state">No stock.</div>';
 
   const siteVol = sitesByName();
@@ -1039,7 +1038,7 @@ function detailHTML(m) {
     ? `<div class="subpanel" style="margin-top:14px;">
          <div class="subpanel-title">Commitments by due day</div>
          <table>
-           <thead><tr><th>Person</th><th>Location</th><th>Cont</th><th>Due</th><th class="r">Units due</th><th class="r" title="Everything for this material due on or before this day">Due by then</th><th class="r" title="Stock at bases and warehouses (ship holds excluded) + incoming + production × days until due">Have by then</th><th class="r">Gap</th></tr></thead>
+           <thead><tr><th>Person</th><th>Location</th><th>Cont</th><th>Due</th><th class="r">Units due</th><th class="r" title="Everything for this material due on or before this day">Due by then</th><th class="r" title="Stock + incoming + production × days until due">Have by then</th><th class="r">Gap</th></tr></thead>
            <tbody>
              ${m.dueRows.map(r => `<tr>
                <td class="mono">${esc(whoName(r.who))}${r.note ? `<div class="mat-name">${esc(r.note)}</div>` : ''}</td>
