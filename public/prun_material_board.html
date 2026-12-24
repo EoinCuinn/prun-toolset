@@ -230,7 +230,7 @@ const FIO_BASE = 'https://rest.fnar.net';
 const PN_BASE  = 'https://api.punoted.net/v1';
 const CACHE_TTL = 5 * 60 * 1000;
 const LS = { fio: 'prun_apikey', pn: 'prun_punoted_allkey', user: 'prun_cis_user', cfg: 'prun_cis_cfg' };
-const BUILD = '2026-12-25c';
+const BUILD = '2026-12-25d';
 // Temporary: hide counterparty names until they are supplied.
 const MASK_COUNTERPARTY = true;   // shown in the header so a stale cached page is obvious
 
@@ -495,19 +495,20 @@ async function loadAll(force) {
   if (!force) {
     try {
       const c = JSON.parse(localStorage.getItem(cacheKey) || 'null');
-      if (c && Date.now() - c.ts < CACHE_TTL) { DATA = c; finishLoad('cached'); return; }
+      if (c && Date.now() - c.ts < CACHE_TTL && Array.isArray(c.ships)) { DATA = c; finishLoad('cached'); return; }
     } catch (e) { /* ignore */ }
   }
 
   setStatus('busy', 'Loading storage, contracts and burn data…');
   const safe = p => p.catch(() => null);
   try {
-    const [storage, contracts, burn, sites, warehouses] = await Promise.all([
+    const [storage, contracts, burn, sites, warehouses, ships] = await Promise.all([
       fetchJSON(`${FIO_BASE}/storage/${encodeURIComponent(user)}`, { Authorization: fioKey }),
       fetchJSON(`${FIO_BASE}/contract/allcontracts/${encodeURIComponent(user)}`, { Authorization: fioKey }),
       pnKey ? fetchJSON(`${PN_BASE}/production/user/burn`, { 'X-Data-Token': pnKey }) : Promise.resolve(null),
       safe(fetchJSON(`${FIO_BASE}/sites/${encodeURIComponent(user)}`, { Authorization: fioKey })),
       safe(fetchJSON(`${FIO_BASE}/sites/warehouses/${encodeURIComponent(user)}`, { Authorization: fioKey })),
+      safe(fetchJSON(`${FIO_BASE}/ship/ships/${encodeURIComponent(user)}`, { Authorization: fioKey })),
     ]);
     DATA = {
       ts: Date.now(),
@@ -516,6 +517,7 @@ async function loadAll(force) {
       burn: burn || null,
       sites: Array.isArray(sites) ? sites : ((sites && sites.Data) || []),
       warehouses: Array.isArray(warehouses) ? warehouses : ((warehouses && warehouses.Data) || []),
+      ships: Array.isArray(ships) ? ships : ((ships && ships.Data) || []),
     };
     try { localStorage.setItem(cacheKey, JSON.stringify(DATA)); } catch (e) { /* quota */ }
     finishLoad('live');
@@ -554,6 +556,13 @@ function ageText(ms) {
   return Math.round(s / 86400) + 'd ago';
 }
 
+// Where a ship is sitting: FIO's ships endpoint gives AddressLines (or CurrentLocation*).
+function shipPlace(sh) {
+  const lines = (sh.AddressLines || []).map(l => l && (l.Name || l.NaturalId)).filter(Boolean);
+  if (lines.length) return lines.join(' / ');
+  return sh.CurrentLocationName || sh.CurrentLocationNaturalId || '';
+}
+
 function stockRows(t) {
   // Warehouses/stores carry no name in /storage — map their ids to planets.
   const siteMap = new Map((DATA.sites || []).map(s => [s.SiteId, s.PlanetName]));
@@ -561,6 +570,16 @@ function stockRows(t) {
   for (const w of (DATA.warehouses || [])) {
     const addr = String(w.WarehouseId || '').split('-')[0];
     if (addr) whMap.set(addr, w.LocationName);
+  }
+  // Ship name / registration / ids -> where that ship is sitting.
+  const shipAt = new Map();
+  for (const sh of (DATA.ships || [])) {
+    const place = shipPlace(sh);
+    if (!place) continue;
+    for (const k of [sh.Name, sh.Registration, sh.ShipId, sh.StoreId, sh.STLFuelStoreId, sh.FTLFuelStoreId,
+                     sh.StlFuelStoreId, sh.FtlFuelStoreId]) {
+      if (k) shipAt.set(String(k).trim(), place);
+    }
   }
 
   const rows = [];
@@ -572,13 +591,25 @@ function stockRows(t) {
     }
     if (amt <= 0) continue;
 
-    let where = st.Name || '';
-    if (!where) {
-      if (st.Type === 'STORE') where = siteMap.get(st.AddressableId) || 'Base store';
-      else if (st.Type === 'WAREHOUSE_STORE') where = whMap.get(st.AddressableId) || 'Warehouse';
-      else where = TYPE_LABEL[st.Type] || st.Type || '?';
+    const label = TYPE_LABEL[st.Type] || st.Type || '—';
+    let name, loc = '';
+    if (st.Type === 'SHIP_STORE') {
+      name = st.Name || 'Ship';
+      loc = shipAt.get(String(st.Name || '').trim()) || shipAt.get(String(st.AddressableId || '').trim())
+         || shipAt.get(String(st.StorageId || '').trim()) || st.LocationName || '';
+    } else if (st.Type === 'STORE') {
+      const place = siteMap.get(st.AddressableId) || st.LocationName || '';
+      name = (st.Name && st.Name !== place) ? st.Name : 'Base store';
+      loc = place || st.Name || '';
+    } else if (st.Type === 'WAREHOUSE_STORE') {
+      const place = whMap.get(st.AddressableId) || st.LocationName || '';
+      name = (st.Name && st.Name !== place) ? st.Name : 'Warehouse';
+      loc = place || st.Name || '';
+    } else {
+      name = st.Name || label;
+      loc = shipAt.get(String(st.AddressableId || '').trim()) || st.LocationName || '';
     }
-    rows.push({ name: where, type: TYPE_LABEL[st.Type] || st.Type || '—', amt,
+    rows.push({ name, loc, type: label, amt,
                 ship: st.Type === 'SHIP_STORE', ts: parseTs(st.Timestamp) });
   }
   return rows.sort((a, b) => b.amt - a.amt);
@@ -981,13 +1012,13 @@ function detailHTML(m) {
   const t = m.ticker;
   const now = Date.now();
   const stockTbl = m.sRows.length
-    ? `<table><thead><tr><th>Location</th><th>Type</th><th class="r">Amount</th><th class="r" title="When FIO last captured this storage">Captured</th></tr></thead><tbody>
+    ? `<table><thead><tr><th>Storage</th><th>Location</th><th>Type</th><th class="r">Amount</th><th class="r" title="When FIO last captured this storage">Captured</th></tr></thead><tbody>
        ${m.sRows.map(r => {
          const old = r.ts && (now - r.ts) > STALE_MS;
          const when = r.ts ? esc(new Date(r.ts).toLocaleString()) : 'FIO sent no capture time';
-         return `<tr><td class="mono">${esc(r.name)}</td><td class="muted">${esc(r.type)}</td><td class="r mono">${fmt(r.amt)}</td><td class="r mono ${old ? 'warn' : 'dim'}" title="${when}">${esc(ageText(r.ts))}</td></tr>`;
+         return `<tr><td class="mono">${esc(r.name)}</td><td class="mono muted">${esc(r.loc || '—')}</td><td class="muted">${esc(r.type)}</td><td class="r mono">${fmt(r.amt)}</td><td class="r mono ${old ? 'warn' : 'dim'}" title="${when}">${esc(ageText(r.ts))}</td></tr>`;
        }).join('')}
-       </tbody><tfoot><tr><td colspan="2">TOTAL</td><td class="r">${fmt(m.stock)}</td><td></td></tr></tfoot></table>`
+       </tbody><tfoot><tr><td colspan="3">TOTAL</td><td class="r">${fmt(m.stock)}</td><td></td></tr></tfoot></table>`
     : '<div class="empty-state">No stock.</div>';
 
   const siteVol = sitesByName();
