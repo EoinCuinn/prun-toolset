@@ -119,6 +119,7 @@
   #editorHost td { padding: 4px 6px; }
   #editorHost input, #editorHost select { width: 100%; padding: 4px 6px; font-size: 12px; font-family: var(--mono); }
   #editorHost input[type="number"] { width: 80px; }
+  #editorHost input[type="time"] { width: 92px; }
   .panel-head { display: flex; align-items: center; justify-content: space-between; cursor: pointer; user-select: none; }
   .panel-head:hover .panel-title { color: var(--text2); }
   .chev { color: var(--text3); font-size: 12px; transition: transform 0.15s; }
@@ -202,6 +203,7 @@
       <input id="newPrice" type="number" min="0" step="0.01" placeholder="price" style="width:80px">
       <select id="newPer"><option value="week">/week</option><option value="day">/day</option></select>
       <select id="newDue"><option>Mon</option><option>Tue</option><option>Wed</option><option>Thu</option><option>Fri</option><option>Sat</option><option>Sun</option></select>
+      <input id="newTime" type="time" title="due time (optional)" style="width:96px">
       <input id="newStart" type="date" title="starts (optional)" style="width:135px">
       <input id="newNote" placeholder="note" style="width:140px">
       <button class="small" onclick="addCommit()">ADD</button>
@@ -230,7 +232,7 @@ const FIO_BASE = 'https://rest.fnar.net';
 const PN_BASE  = 'https://api.punoted.net/v1';
 const CACHE_TTL = 5 * 60 * 1000;
 const LS = { fio: 'prun_apikey', pn: 'prun_punoted_allkey', user: 'prun_cis_user', cfg: 'prun_cis_cfg' };
-const BUILD = '2026-12-25d';
+const BUILD = '2026-12-25e';
 // Temporary: hide counterparty names until they are supplied.
 const MASK_COUNTERPARTY = true;   // shown in the header so a stale cached page is obvious
 
@@ -242,16 +244,17 @@ const DEFAULT_CFG = {
   commitments: [
     { counterparty: 'COSM player', material: 'RAT', units: 3500, per: 'week', due: 'Mon', dir: 'sell', price: 0, location: 'Hortus Station', cont: 'them' },
     { counterparty: 'COSM player', material: 'DW',  units: 3500, per: 'week', due: 'Mon', dir: 'sell', price: 0, location: 'Hortus Station', cont: 'them' },
-    { counterparty: 'COSM player', material: 'PSL', units: 450,  per: 'week', due: 'Sat', dir: 'sell', price: 0, location: 'Hortus Station', cont: 'me' },
-    { counterparty: 'COSM player', material: 'PSM', units: 450,  per: 'week', due: 'Sat', dir: 'sell', price: 0, location: 'Hortus Station', cont: 'me' },
-    { counterparty: 'COSM player', material: 'DCM', units: 14,   per: 'day',  due: 'Sat', dir: 'sell', price: 0, location: 'Hortus Station', cont: 'me', activeFrom: '2026-11-22' },
+    { counterparty: 'COSM player', material: 'PSL', units: 450,  per: 'week', due: 'Sat', dueTime: '18:00', dir: 'sell', price: 0, location: 'Hortus Station', cont: 'me' },
+    { counterparty: 'COSM player', material: 'PSM', units: 450,  per: 'week', due: 'Sat', dueTime: '18:00', dir: 'sell', price: 0, location: 'Hortus Station', cont: 'me' },
+    { counterparty: 'COSM player', material: 'DCM', units: 14,   per: 'day',  due: 'Sat', dueTime: '18:00', dir: 'sell', price: 0, location: 'Hortus Station', cont: 'me', activeFrom: '2026-11-22' },
     { counterparty: 'COSM player', material: 'PG',  units: 4000, per: 'day',  due: 'Mon', dir: 'sell', price: 0, location: 'Hortus Station', cont: 'them' },
-    { counterparty: 'COSM player', material: 'BTS', units: 750,  per: 'week', due: 'Sat', dir: 'sell', price: 0, location: 'Helion Prime', cont: 'them' },
-    { counterparty: 'COSM player', material: 'GL',  units: 300,  per: 'week', due: 'Sat', dir: 'sell', price: 0, location: 'Hortus Station', cont: 'me' },
+    { counterparty: 'COSM player', material: 'BTS', units: 750,  per: 'week', due: 'Sat', dueTime: '18:00', dir: 'sell', price: 0, location: 'Helion Prime', cont: 'them' },
+    { counterparty: 'COSM player', material: 'GL',  units: 300,  per: 'week', due: 'Sat', dueTime: '18:00', dir: 'sell', price: 0, location: 'Hortus Station', cont: 'me' },
   ],
 };
 
 let MATERIALS = [];
+let NOW = Date.now();   // set at the start of each buildModel
 let DATA = null;
 let CFG = JSON.parse(JSON.stringify(DEFAULT_CFG));
 let MODEL = [];          // computed rows
@@ -367,7 +370,7 @@ function renderEditor() {
   const days = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
   const dayOpts = cur => days.map(d => `<option ${d === cur ? 'selected' : ''}>${d}</option>`).join('');
   host.innerHTML = `<table><thead><tr>
-      <th>Person</th><th>Location</th><th>Cont</th><th>Dir</th><th>Material</th><th class="r">Rate</th><th class="r">Price</th><th>Per</th><th>Due</th><th>Starts</th><th>Note</th><th></th>
+      <th>Person</th><th>Location</th><th>Cont</th><th>Dir</th><th>Material</th><th class="r">Rate</th><th class="r">Price</th><th>Per</th><th>Due</th><th>Time</th><th>Starts</th><th>Note</th><th></th>
     </tr></thead><tbody>
     ${list.map((c, i) => `<tr>
       <td><input value="${esc(c.counterparty || '')}" onchange="updateCommit(${i},'counterparty',this.value)"></td>
@@ -389,6 +392,7 @@ function renderEditor() {
         <option value="day" ${c.per === 'day' ? 'selected' : ''}>/day</option>
       </select></td>
       <td><select onchange="updateCommit(${i},'due',this.value)">${dayOpts(c.due || 'Sat')}</select></td>
+      <td><input type="time" value="${esc(c.dueTime || '')}" title="clock deadline (optional)" onchange="updateCommit(${i},'dueTime',this.value)"></td>
       <td><input type="date" value="${esc(c.activeFrom || '')}" onchange="updateCommit(${i},'activeFrom',this.value)"></td>
       <td><input value="${esc(c.note || '')}" onchange="updateCommit(${i},'note',this.value)"></td>
       <td><button class="small" onclick="deleteCommit(${i})">✕</button></td>
@@ -423,6 +427,7 @@ function addCommit() {
     material, units,
     per: $('newPer').value,
     due: $('newDue').value,
+    dueTime: $('newTime').value || undefined,
     dir: $('newDir').value,
     price: +$('newPrice').value || 0,
     activeFrom: $('newStart').value || undefined,
@@ -430,7 +435,7 @@ function addCommit() {
   });
   persistCommitments();
   renderEditor();
-  ['newPerson','newLocation','newMaterial','newUnits','newPrice','newStart','newNote'].forEach(id => $(id).value = '');
+  ['newPerson','newLocation','newMaterial','newUnits','newPrice','newTime','newStart','newNote'].forEach(id => $(id).value = '');
   $('newCont').value = ''; $('newDir').value = 'sell'; $('newPer').value = 'week'; $('newDue').value = 'Sat';
   setStatus('ok', `Added ${material} commitment.`);
 }
@@ -653,13 +658,18 @@ function commitmentsFor(t) {
   const rows = [];
   CFG.commitments.forEach((c, idx) => {
     if (String(c.material || '').toUpperCase() !== t) return;
-    const pending = c.activeFrom ? new Date(c.activeFrom) > new Date() : false;
+    const pending = c.activeFrom ? new Date(c.activeFrom) > new Date(NOW) : false;
     const units = +c.units || 0;
     const due = c.due || 'Sat';
-    const days = daysUntilWeekday(due);
+    const dueTime = String(c.dueTime || '').trim();
+    const stamp = dueStamp(due, dueTime, NOW);
+    // With a clock time, days is the exact time left until that deadline; without one
+    // it stays whole days to the due weekday (0 on the day itself), as before.
+    const days = stamp != null ? Math.max(0, (stamp - NOW) / 86400000) : daysUntilWeekday(due, new Date(NOW));
+    const dueAt = stamp != null ? stamp : NOW + days * 86400000;   // ordering / grouping key
     const unitsDue = c.per === 'week' ? units : units * 7;   // a week's worth for daily rates
     const overHorizon = c.per === 'week' ? units * (CFG.horizonDays / 7) : units * CFG.horizonDays;
-    rows.push({ idx, who: c.counterparty, units, per: c.per, due, days, unitsDue, overHorizon,
+    rows.push({ idx, who: c.counterparty, units, per: c.per, due, dueTime, days, dueAt, unitsDue, overHorizon,
                 note: c.note || '', pending, starts: c.activeFrom || '',
                 location: c.location || '', cont: c.cont || '',
                 dir: c.dir || 'sell', price: +c.price || 0 });
@@ -668,15 +678,48 @@ function commitmentsFor(t) {
 }
 const DAY_NAMES = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 // Days until the next occurrence of a weekday (0 if today).
-function daysUntilWeekday(name) {
+function daysUntilWeekday(name, now) {
+  const ref = now || new Date();
   const want = String(name || 'Sat').slice(0, 3).toLowerCase();
   const idx = DAY_NAMES.findIndex(d => d.toLowerCase() === want);
   const target = idx >= 0 ? idx : 6;
-  return (target - new Date().getDay() + 7) % 7;
+  return (target - ref.getDay() + 7) % 7;
+}
+// "HH:MM" (24h, local) -> { h, m }, or null when unset / not a time.
+function parseDueTime(v) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(v || '').trim());
+  if (!m) return null;
+  const h = +m[1], mi = +m[2];
+  return h <= 23 && mi <= 59 ? { h, mi } : null;
+}
+// Next occurrence of dueName at dueTime; if that clock time has already passed
+// today, it rolls forward a week (weekly commitments recur).
+function dueStamp(dueName, dueTime, nowMs) {
+  const t = parseDueTime(dueTime);
+  if (!t) return null;
+  const d = new Date(nowMs);
+  d.setDate(d.getDate() + daysUntilWeekday(dueName, new Date(nowMs)));
+  d.setHours(t.h, t.mi, 0, 0);
+  if (d.getTime() <= nowMs) d.setDate(d.getDate() + 7);
+  return d.getTime();
+}
+// "1d 7h" / "5h 20m" / "40m" for the time left until a deadline.
+function leftText(ms) {
+  const mins = Math.max(0, Math.round(ms / 60000));
+  if (mins < 60) return mins + 'm';
+  const h = Math.floor(mins / 60), m = mins % 60;
+  if (h < 24) return h + 'h' + (m ? ' ' + m + 'm' : '');
+  const d = Math.floor(h / 24), hh = h % 24;
+  return d + 'd' + (hh ? ' ' + hh + 'h' : '');
+}
+function dueLabel(r) {
+  if (r.dueTime) return `${r.due} ${r.dueTime} (${leftText(r.dueAt - NOW)})`;
+  return `${r.due}${r.days === 0 ? ' (today)' : ` (${r.days}d)`}`;
 }
 
 // ── model ───────────────────────────────────────────────────────────────────
 function buildModel() {
+  NOW = Date.now();
   const tickers = new Set();
   for (const st of DATA.storage) for (const it of (st.StorageItems || [])) {
     if (it.MaterialTicker && ((+it.MaterialAmount || +it.Amount) > 0)) tickers.add(it.MaterialTicker);
@@ -715,26 +758,34 @@ function buildModel() {
     const needByDay = new Map();
     for (const r of commitRows) {
       if (r.pending) continue;
-      needByDay.set(r.days, (needByDay.get(r.days) || 0) + r.unitsDue);
+      needByDay.set(r.dueAt, (needByDay.get(r.dueAt) || 0) + r.unitsDue);
     }
     const dayTotals = new Map();
     let needSoFar = 0;
-    for (const d of [...needByDay.keys()].sort((a, b) => a - b)) {
-      needSoFar += needByDay.get(d);
-      dayTotals.set(d, { need: needSoFar, gap: stock + incoming + prod * d - needSoFar });
+    for (const k of [...needByDay.keys()].sort((a, b) => a - b)) {
+      needSoFar += needByDay.get(k);
+      const daysLeft = (k - NOW) / 86400000;
+      dayTotals.set(k, { need: needSoFar, gap: stock + incoming + prod * daysLeft - needSoFar });
     }
 
-    // Saturday column: stock + production until Saturday, against everything due by Saturday.
-    const satDays = daysUntilWeekday('Sat');
-    let satNeed = 0;
-    for (const [d, n] of needByDay) if (d <= satDays) satNeed += n;
+    // Saturday column: everything whose deadline falls by the end of the coming
+    // Saturday, against stock + production at the last of those deadlines.
+    const endOfSat = new Date(NOW);
+    endOfSat.setDate(endOfSat.getDate() + daysUntilWeekday('Sat', endOfSat));
+    endOfSat.setHours(23, 59, 59, 999);
+    let satNeed = 0, satDays = 0;
+    for (const r of commitRows) {
+      if (r.pending || r.dueAt > endOfSat.getTime()) continue;
+      satNeed += r.unitsDue;
+      satDays = Math.max(satDays, r.days);
+    }
     const satHave = stock + incoming + prod * satDays;
     const satGap = satHave - satNeed;
 
-    // Each commitment row shows the combined position for its due day.
+    // Each commitment row shows the combined position for its due deadline.
     const dueRows = commitRows.map(r => {
       const have = stock + incoming + prod * r.days;
-      const day = dayTotals.get(r.days);
+      const day = dayTotals.get(r.dueAt);
       return { ...r, have, needByThen: day ? day.need : 0,
                gap: r.pending ? 0 : (day ? day.gap : have - r.unitsDue) };
     });
@@ -879,7 +930,7 @@ function renderCommitments() {
   host.innerHTML = `<table>
     <thead><tr><th>Due</th><th>Material</th><th>Person</th><th>Location</th><th>Cont</th><th class="r">Rate</th><th class="r">Units due</th><th class="r" title="Everything for this material due on or before this day">Due by then</th><th class="r" title="Stock + incoming + production × days until due">Have by then</th><th class="r">Gap</th><th></th></tr></thead>
     <tbody>${rows.map(r => `<tr>
-      <td class="muted">${esc(r.due)}${r.days === 0 ? ' (today)' : ` (${r.days}d)`}</td>
+      <td class="muted">${esc(dueLabel(r))}</td>
       <td><span class="mat">${esc(r.ticker)}</span> <span class="mat-name">${esc(r.name)}</span></td>
       <td class="mono">${esc(whoName(r.who))}${r.note ? `<div class="mat-name">${esc(r.note)}</div>` : ''}</td>
       <td class="muted">${esc(r.location || '—')}</td>
@@ -1061,7 +1112,7 @@ function detailHTML(m) {
   const commits = commitmentsFor(t);
   const commitTbl = commits.length
     ? `<table><thead><tr><th>Person</th><th>Location</th><th>Cont</th><th>Due</th><th class="r">Rate</th><th class="r">Over ${CFG.horizonDays}d</th></tr></thead><tbody>
-       ${commits.map(r => `<tr><td class="mono">${esc(whoName(r.who))}${r.note ? `<div class="mat-name">${esc(r.note)}</div>` : ''}</td><td class="muted">${esc(r.location || '—')}</td><td class="muted">${esc(contLabel(r.cont))}</td><td class="muted">${esc(r.due)}</td><td class="r mono muted">${fmt(r.units)}/${r.per}</td><td class="r mono">${fmt1(r.overHorizon)}</td></tr>`).join('')}
+       ${commits.map(r => `<tr><td class="mono">${esc(whoName(r.who))}${r.note ? `<div class="mat-name">${esc(r.note)}</div>` : ''}</td><td class="muted">${esc(r.location || '—')}</td><td class="muted">${esc(contLabel(r.cont))}</td><td class="muted">${esc(r.due)}${r.dueTime ? ' ' + esc(r.dueTime) : ''}</td><td class="r mono muted">${fmt(r.units)}/${r.per}</td><td class="r mono">${fmt1(r.overHorizon)}</td></tr>`).join('')}
        </tbody><tfoot><tr><td colspan="5">TOTAL</td><td class="r">${fmt1(m.commit)}</td></tr></tfoot></table>`
     : '<div class="empty-state">No standing commitments.</div>';
 
@@ -1075,7 +1126,7 @@ function detailHTML(m) {
                <td class="mono">${esc(whoName(r.who))}${r.note ? `<div class="mat-name">${esc(r.note)}</div>` : ''}</td>
                <td class="muted">${esc(r.location || '—')}</td>
                <td class="muted">${esc(contLabel(r.cont))}</td>
-               <td class="muted">${esc(r.due)}${r.days === 0 ? ' (today)' : ` (${r.days}d)`}</td>
+               <td class="muted">${esc(dueLabel(r))}</td>
                <td class="r mono">${fmt1(r.unitsDue)}</td>
                <td class="r mono ${r.pending ? 'dim' : 'muted'}">${r.pending ? '—' : fmt1(r.needByThen)}</td>
                <td class="r mono muted">${fmt1(r.have)}</td>
